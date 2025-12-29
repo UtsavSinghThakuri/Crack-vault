@@ -1,0 +1,147 @@
+# Docker Compose configuration for Box application with PHP 8.1.0-dev
+
+services:
+  # Web application with Apache and PHP 8.1.0-dev
+  web:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+      args:
+        - BUILDKIT_INLINE_CACHE=1
+    container_name: box-web
+    ports:
+      - "8000:80"
+      - "8443:443"
+    volumes:
+      - ./:/var/www/html
+      - ./logs/apache:/var/log/apache2
+      - ./config/php.ini:/etc/php/8.1/apache2/conf.d/99-custom.ini:ro
+      - ./logs/php:/var/log/php
+    environment:
+      - MYSQL_HOST=db
+      - MYSQL_DATABASE=box_db
+      - MYSQL_USER=box_user
+      - MYSQL_PASSWORD=box_password
+      - PHP_VERSION=8.1.0-dev
+      - APACHE_VERSION=2.4.41
+      - APP_ENV=development
+      - APP_DEBUG=true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - box-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/api/status.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      - "com.box.description=Web application with PHP 8.1.0-dev"
+      - "com.box.version=1.0"
+
+  # MySQL Database
+  db:
+    image: mysql:8.0
+    container_name: box-db
+    ports:
+      - "3306:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: box_db
+      MYSQL_USER: box_user
+      MYSQL_PASSWORD: box_password
+      MYSQL_CHARACTER_SET_SERVER: utf8mb4
+      MYSQL_COLLATION_SERVER: utf8mb4_unicode_ci
+      MYSQL_INITDB_SKIP_TZINFO: 1
+      MYSQL_DEFAULT_AUTHENTICATION_PLUGIN: mysql_native_password
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql/init:/docker-entrypoint-initdb.d
+    networks:
+      - box-network
+    restart: unless-stopped
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      - "com.box.description=MySQL 8.0 database"
+      - "com.box.version=8.0"
+
+  # phpMyAdmin for database management (optional)
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: box-phpmyadmin
+    ports:
+      - "8081:80"
+    environment:
+      PMA_HOST: db
+      PMA_PORT: 3306
+      PMA_USER: box_user
+      PMA_PASSWORD: box_password
+      PMA_ARBITRARY: 1
+      UPLOAD_LIMIT: 64M
+      PMA_ABSOLUTE_URI: http://localhost:8081/
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - box-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+    labels:
+      - "com.box.description=phpMyAdmin for database management"
+      - "com.box.version=latest"
+
+  # Development tools (optional)
+  dev-tools:
+    image: busybox:latest
+    container_name: box-dev-tools
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    command: tail -f /dev/null
+    networks:
+      - box-network
+    restart: unless-stopped
+    labels:
+      - "com.box.description=Development tools container"
+      - "com.box.version=latest"
+
+volumes:
+  mysql_data:
+    driver: local
+    labels:
+      - "com.box.description=MySQL data persistence"
+
+networks:
+  box-network:
+    driver: bridge
+    labels:
+      - "com.box.description=Internal network for box services" 
